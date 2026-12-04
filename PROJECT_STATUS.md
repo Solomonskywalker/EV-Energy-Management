@@ -1,21 +1,58 @@
-# Project status and immediate decisions
+# Project status
 
-## Confirmed from supplied files
-- PVDAQ system ID: 1200.
-- System name: Distributed Sun - BWI Hilton.
-- Site: Linthicum Heights, Maryland, USA.
-- Metadata DC capacity: 51.84 kW.
-- Selected historical dataset: 2018-01-01 through 2019-12-31, 209,963 rows.
-- Raw 2019-01-14 data has `ac_power_metered_kw__4197` readings up to 360, with nighttime values of 20 and a minimum of -20.
-- The exploratory notebook contains several competing preprocessing paths; cell 36 prefers `ac_power__2751` (divides by 1000) when present, otherwise uses `ac_power_metered_kw__4197` without scaling unless values exceed 1000. This creates a risk of inconsistent units across files.
+## Implemented and verified
 
-## Must resolve before final modelling
-1. Establish the correct scale and semantics of channel 4197, using channel documentation and raw files.
-2. Apply one consistent conversion and quality-control policy across all files.
-3. Rebuild the cleaned 5-minute time series and save it to `dataset/processed/`.
-4. Train separate PV and EV demand Random Forest models using chronological splits.
-5. Calibrate separate PV and EV uncertainty intervals with rolling-window conformal calibration.
-6. Compare deterministic, fixed-uncertainty, and adaptive-uncertainty EMS schedules.
+The executable pilot now covers the paper's proposed workflow:
 
-## Reporting rule
-Do not describe simulated EV demand as measured EV charging data. Do not claim adaptive uncertainty improves operations until the comparison metrics demonstrate it.
+- PV and simulated EV demand are forecast separately with chronological
+  Random Forest models and saved MAE, RMSE and R² metrics.
+- Fixed and adaptive PV/EV intervals are calibrated from past residuals only;
+  the current observation cannot influence its own interval.
+- Deterministic, fixed-uncertainty and adaptive-uncertainty controllers use
+  identical timestamps, constraints and initial battery energy.
+- The MPC uses a 12-step persistent-information horizon, explicit power
+  balances, battery efficiency and limits, grid recourse, curtailment and
+  unmet-demand penalties.
+- Baseline, PV-shift, EV-shift and combined-shift scenarios are executed with
+  unchanged forecasts and calibration data.
+- Five automated tests pass. The manuscript builder independently validates
+  12 trajectories for battery conservation, power balance and power limits.
+
+## What the current run demonstrates
+
+The selected continuous processed block contains 3,753 observations (3,002
+training and 751 test). The run uses 288 calibration observations and 463
+operational observations per scenario/strategy. Under the current assumptions,
+unmet demand is zero and strategy operations are numerically indistinguishable;
+battery cycling is negligible. This is a transparent aligned pilot, not proof
+of adaptive operational superiority.
+
+The EV series is simulated because the supplied PVDAQ source has no measured EV
+charging records. The PV channel's original scale and cleaning semantics are
+also not independently verified. These limitations must remain in any paper,
+presentation or repository summary.
+
+## Remaining work before publication
+
+1. Verify channel `ac_power_metered_kw__4197` against PVDAQ documentation and
+   raw-file semantics.
+2. Rebuild the processed PV series under one documented, auditable cleaning
+   and unit-conversion policy.
+3. Replace or validate the simulated EV profile with measured or independently
+   justified demand data.
+4. Evaluate multiple continuous periods, seeds and parameter sensitivities;
+   report uncertainty in the comparison rather than relying on one short
+   block.
+5. Re-run the manuscript alignment script and revise conclusions only after
+   those checks.
+
+## Reproduction commands
+
+```bash
+.venv/bin/python scripts/run_aligned_experiment.py --rebuild
+.venv/bin/python -m pytest -q
+.venv/bin/python scripts/align_paper.py
+```
+
+The generated aligned manuscript is a review copy. The supplied source DOCX is
+left unchanged.

@@ -23,3 +23,6 @@ Thumbs.db
 
 # Model training temporary files
 *.joblib.tmp
+.venv/
+__pycache__/
+.pytest_cache/
