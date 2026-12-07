@@ -1,0 +1,3 @@
+target,observations,training_observations,testing_observations,mae_kw,rmse_kw,r2,n_estimators,random_state,split_fraction
+pv_power_kw,3753,3002,751,2.738523662100817,6.7975560105941275,-0.018212719781747655,100,45,0.8
+actual_ev_kw,3753,3002,751,1.3147779988629695,1.6542046200663008,0.951252762614269,100,45,0.8

@@ -1,0 +1,16 @@
+{
+  "calibration_rows": 288,
+  "input_rows": 751,
+  "start": "2018-02-15 17:25:00",
+  "end": "2018-02-18 07:55:00",
+  "alpha": 0.1,
+  "rolling_window": 288,
+  "adaptive_conformal_step_size": 0.25,
+  "horizon_forecast": "current point forecast and margin held constant",
+  "pv_shift_factor": 0.6,
+  "ev_shift_factor": 1.5,
+  "ev_source": "simulated",
+  "pv_source": "legacy processed PV; channel units not independently verified",
+  "seed": 43,
+  "study_protocol": "simulation-based primary experiment with simulated EV demand"
+}

@@ -1,6 +1,8 @@
 {
   "source": "/home/rescueadmin/EV_Energy_Management_Organized/dataset/processed/pv_system_1200_2018_2019_legacy.csv",
   "ev_demand": "simulated",
+  "ev_sessions_file": null,
+  "ev_power_conversion": null,
   "seed": 42,
   "evaluation_observations": 3753,
   "features": [

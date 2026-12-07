@@ -2,8 +2,9 @@
 
 This repository contains a reproducible, simulation-based implementation of
 the paper's proposed PV-powered EV charging energy-management framework. The
-current implementation is an aligned pilot: it tests the hypothesis, but it
-does not establish that adaptive uncertainty improves operations.
+current implementation is an aligned simulation study: it tests the
+hypothesis with simulated EV demand, but it does not establish universal
+operational superiority of adaptive uncertainty.
 
 ## What is implemented
 
@@ -13,7 +14,9 @@ does not establish that adaptive uncertainty improves operations.
 - Separate PV and EV rolling absolute-residual intervals. At time *t*, the
   adaptive interval uses only the preceding 288 observed residuals; the fixed
   interval is calibrated once from the initial 288-row calibration block.
-- A 12-step, one-hour linear receding-horizon MPC with explicit PV, battery,
+- An online adaptive-conformal interval implementation is available separately
+  from the rolling-quantile baseline.
+- A 12-step, one-hour mixed-integer receding-horizon MPC with explicit PV, battery,
   grid, curtailment and unmet-demand variables.
 - Realized dispatch with power-balance checks, battery energy limits,
   efficiency losses and grid recourse. Terminal SoC is a soft objective and
@@ -23,6 +26,8 @@ does not establish that adaptive uncertainty improves operations.
   held unchanged so the shifts expose changing forecast-error conditions.
 - Independent validation of all saved trajectories before the aligned
   manuscript copy is generated.
+- PV source auditing, optional ACN-Data measured EV-session ingestion, and
+  paired block-bootstrap utilities are included.
 
 ## Current evidence and limitations
 
@@ -36,12 +41,19 @@ capped; this threshold does not prove the meter's scale.
 The selected continuous block contains 3,753 observations: 3,002 training and
 751 test observations. The operational comparison uses 288 calibration rows
 and 463 evaluation rows for each scenario and strategy. The current results
-show negligible battery cycling, zero unmet demand and no meaningful
-operational separation between strategies. Adaptive interval coverage can
+show zero unmet demand and measurable but small strategy differences; adaptive
+uncertainty does not consistently outperform fixed uncertainty. Adaptive interval coverage can
 change after a shift, but that is not evidence of lower cost or better
 renewable utilisation. Longer multi-period evaluation, verified PV units and
 measured or externally validated EV demand are still required before making a
 publication-level effectiveness claim.
+
+The real-data path requires a registered `ACN_DATA_TOKEN` and an explicit
+session file; otherwise the documented simulated-demand fallback is used.
+The full five-seed statistical outputs are stored under
+`results/statistical_replicates/` and `results/statistical_evidence_*.csv`.
+The repeated analysis remains limited by the number of independent seed
+replicates and does not replace PV-unit verification or sensitivity analysis.
 
 ## Reproduce the aligned experiment
 
@@ -82,10 +94,21 @@ the study results.
   simulated EV profile, Random Forest training and forecast provenance.
 - `scripts/run_aligned_experiment.py`: four-scenario, three-strategy runner.
 - `scripts/align_paper.py`: trajectory validator and manuscript-copy builder.
+- `scripts/audit_pv_data.py`: reproducible PV source-quality audit.
+- `scripts/fetch_acn_data.py`: official ACN-Data downloader; requires
+  `ACN_DATA_TOKEN`.
+- `scripts/statistical_evaluation.py` and `src/statistical_evidence.py`: paired
+  block-bootstrap summaries for repeated experiments.
+- `scripts/run_statistical_experiments.py`: opt-in repeated-seed experiment
+  driver that creates the input required for statistical evidence.
 - `tests/test_ev_ems_research.py`: leakage, PV QC, horizon, grid-recourse and
   energy-conservation tests.
 - `PROJECT_STATUS.md`: implementation status, demonstrated findings and
   remaining publication requirements.
+- `IMPLEMENTATION_UPDATES.md`: file-by-file record of the research-method
+  changes.
+- `REPRODUCIBILITY.md`: exact protocol, commands, outputs, and interpretation
+  safeguards.
 - `notebooks/archive/inspect_original.ipynb`: retained exploratory provenance;
   the scripts above are the canonical reproducible workflow.
 

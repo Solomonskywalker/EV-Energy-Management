@@ -1,0 +1,11 @@
+n,mean,median,ci_low,ci_high,clusters,scope,treatment,control,metric
+5,4.25571424772023,4.413268242339049,3.7276446357986464,4.758675428737284,5,overall,Adaptive Uncertainty,Deterministic,pv_utilisation_pct
+5,-0.32661453834364523,-0.4256717601212028,-0.503776148577499,-0.11415385668393938,5,overall,Adaptive Uncertainty,Fixed Uncertainty,pv_utilisation_pct
+5,4.329047626216353,4.479627142230562,4.030687385920177,4.630766020262492,5,baseline,Adaptive Uncertainty,Deterministic,pv_utilisation_pct
+5,-0.41364527470772716,-0.4495414038496932,-0.6232427528165545,-0.19672691409463994,5,baseline,Adaptive Uncertainty,Fixed Uncertainty,pv_utilisation_pct
+5,4.231022401352767,4.177254355403669,3.678185327787655,4.78385947491788,5,combined_shift,Adaptive Uncertainty,Deterministic,pv_utilisation_pct
+5,-0.3552438869227387,-0.42456719520373554,-0.5503801555875611,-0.14002043106513468,5,combined_shift,Adaptive Uncertainty,Fixed Uncertainty,pv_utilisation_pct
+5,4.2799549494703015,4.3220864966400825,3.6266121348223805,4.81173221082842,5,ev_shift,Adaptive Uncertainty,Deterministic,pv_utilisation_pct
+5,-0.11819459285969174,-0.05535825478605716,-0.3037525249340206,0.04605323671833048,5,ev_shift,Adaptive Uncertainty,Fixed Uncertainty,pv_utilisation_pct
+5,4.1828320138415025,4.674104975081882,3.4414056938066664,4.832783046991504,5,pv_shift,Adaptive Uncertainty,Deterministic,pv_utilisation_pct
+5,-0.4193743988844233,-0.4284401290275994,-0.63402463204839,-0.1880803347009973,5,pv_shift,Adaptive Uncertainty,Fixed Uncertainty,pv_utilisation_pct

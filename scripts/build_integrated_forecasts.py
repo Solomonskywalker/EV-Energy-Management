@@ -8,6 +8,7 @@ vehicle-level charging records.
 from __future__ import annotations
 
 import json
+import argparse
 from pathlib import Path
 import sys
 
@@ -33,6 +34,46 @@ def simulated_ev_demand(timestamps: pd.Series, seed: int = 42) -> pd.Series:
     demand = (6.0 + morning + evening) * weekday_factor
     demand += rng.normal(0.0, 1.2, len(timestamps))
     return pd.Series(np.clip(demand, 0.0, None), index=timestamps.index, name="actual_ev_kw")
+
+
+def real_ev_demand_from_acn(path: Path, timestamps: pd.Series) -> pd.Series:
+    """Aggregate downloaded ACN-Data sessions into five-minute kW demand.
+
+    The downloader writes a ``sessions`` list, while direct ACN-Data API
+    responses use the HAL ``_items`` field.  The loader also accepts a plain
+    list to make archived downloads easy to reuse.  Sessions without measured
+    time series are skipped rather than imputed silently.
+    """
+    payload = json.loads(path.read_text())
+    if isinstance(payload, dict):
+        sessions = payload.get("sessions", payload.get("_items", []))
+    else:
+        sessions = payload
+    demand = pd.Series(0.0, index=pd.DatetimeIndex(timestamps), name="actual_ev_kw")
+    used = 0
+    for session in sessions:
+        series = session.get("chargingCurrent") or session.get("pilotSignal")
+        if not isinstance(series, dict):
+            continue
+        values = series.get("current", series.get("pilot"))
+        times = series.get("timestamps")
+        if not values or not times or len(values) != len(times):
+            continue
+        ts = pd.to_datetime(times, utc=True).tz_convert(None)
+        current = pd.to_numeric(pd.Series(values), errors="coerce").to_numpy()
+        valid = np.isfinite(current)
+        if not valid.any():
+            continue
+        # ACN current is converted using the common 208 V three-phase
+        # approximation. The conversion is recorded in forecast_config.json.
+        power_kw = np.maximum(current, 0.0) * 208.0 / 1000.0
+        series_frame = pd.Series(power_kw[valid], index=ts[valid]).resample("5min").mean()
+        aligned = series_frame.reindex(demand.index).fillna(0.0)
+        demand = demand.add(aligned, fill_value=0.0)
+        used += 1
+    if not used:
+        raise ValueError("ACN file contains no usable measured charging time series")
+    return demand.fillna(0.0).reset_index(drop=True)
 
 
 def add_time_features(frame: pd.DataFrame, value_col: str, target_col: str) -> tuple[pd.DataFrame, list[str]]:
@@ -76,9 +117,11 @@ def fit_forecast(frame: pd.DataFrame, value_col: str, prediction_col: str, seed:
     return data, metrics
 
 
-def main() -> None:
-    RESULTS.mkdir(exist_ok=True)
-    OUT.mkdir(parents=True, exist_ok=True)
+def main(ev_sessions: Path | None = None, seed: int = 42, results_dir: Path | None = None) -> None:
+    results_root = results_dir or RESULTS
+    forecast_out = results_root / "colab_reproduction"
+    results_root.mkdir(parents=True, exist_ok=True)
+    forecast_out.mkdir(parents=True, exist_ok=True)
     if not PROCESSED.exists():
         raise FileNotFoundError(f"Missing processed PV input: {PROCESSED}")
     pv = pd.read_csv(PROCESSED, parse_dates=["timestamp"])
@@ -95,23 +138,34 @@ def main() -> None:
     # fast and reproducible on a development machine.
     if len(pv) > EVALUATION_OBSERVATIONS:
         pv = pv.iloc[:EVALUATION_OBSERVATIONS].reset_index(drop=True)
-    pv["actual_ev_kw"] = simulated_ev_demand(pv["timestamp"])
+    if ev_sessions is None:
+        pv["actual_ev_kw"] = simulated_ev_demand(pv["timestamp"], seed=seed)
+        ev_source = "simulated"
+        ev_conversion = None
+    else:
+        pv["actual_ev_kw"] = real_ev_demand_from_acn(ev_sessions, pv["timestamp"])
+        ev_source = "ACN-Data measured charging-current time series"
+        ev_conversion = "current_A * 208 V / 1000"
 
-    pv_model, pv_metrics = fit_forecast(pv[["timestamp", "pv_power_kw"]], "pv_power_kw", "predicted_pv_kw")
-    ev_model, ev_metrics = fit_forecast(pv[["timestamp", "actual_ev_kw"]], "actual_ev_kw", "predicted_ev_kw")
+    pv_model, pv_metrics = fit_forecast(pv[["timestamp", "pv_power_kw"]], "pv_power_kw", "predicted_pv_kw", seed=seed)
+    ev_model, ev_metrics = fit_forecast(pv[["timestamp", "actual_ev_kw"]], "actual_ev_kw", "predicted_ev_kw", seed=seed)
     result = pd.merge(
         pv_model[["timestamp", "target", "predicted_pv_kw"]].rename(columns={"target": "actual_pv_kw"}),
         ev_model[["timestamp", "target", "predicted_ev_kw"]].rename(columns={"target": "actual_ev_kw"}),
         on="timestamp", how="inner",
     ).dropna(subset=["predicted_pv_kw", "predicted_ev_kw"])
-    result.to_csv(RESULTS / "ems_integrated_forecasts.csv", index=False)
+    result.to_csv(results_root / "ems_integrated_forecasts.csv", index=False)
     metrics = pd.DataFrame([pv_metrics, ev_metrics])
-    metrics.to_csv(OUT / "forecast_metrics.csv", index=False)
-    (OUT / "forecast_config.json").write_text(json.dumps({"source": str(PROCESSED), "ev_demand": "simulated", "seed": 42, "evaluation_observations": len(pv), "features": ["hour", "month", "day_of_year", "day_of_week"], "start": str(pv.timestamp.iloc[0]), "end": str(pv.timestamp.iloc[-1]), "pv_units_status": "legacy processed kW; independently unverified", "min_samples_leaf": 2}, indent=2))
-    result.to_csv(OUT / "ems_integrated_forecasts.csv", index=False)
+    metrics.to_csv(forecast_out / "forecast_metrics.csv", index=False)
+    (forecast_out / "forecast_config.json").write_text(json.dumps({"source": str(PROCESSED), "ev_demand": ev_source, "ev_sessions_file": str(ev_sessions) if ev_sessions else None, "ev_power_conversion": ev_conversion, "seed": seed, "evaluation_observations": len(pv), "features": ["hour", "month", "day_of_year", "day_of_week"], "start": str(pv.timestamp.iloc[0]), "end": str(pv.timestamp.iloc[-1]), "pv_units_status": "legacy processed kW; independently unverified", "min_samples_leaf": 2}, indent=2))
+    result.to_csv(forecast_out / "ems_integrated_forecasts.csv", index=False)
     print(metrics.to_string(index=False))
-    print(f"Saved {len(result):,} integrated forecast rows to {RESULTS / 'ems_integrated_forecasts.csv'}")
+    print(f"Saved {len(result):,} integrated forecast rows to {results_root / 'ems_integrated_forecasts.csv'}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ev-sessions", type=Path, help="Downloaded ACN-Data JSON; omit to use the documented simulation")
+    parser.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args()
+    main(ev_sessions=args.ev_sessions, seed=args.seed)

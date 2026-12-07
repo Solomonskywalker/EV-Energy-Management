@@ -21,7 +21,7 @@ def paragraph(text):
     return node
 
 
-def main():
+def main(output=None):
     source = ROOT / "Adaptive Uncertainty-Aware Energy Management for Solar-Powered EV Charging Systems Under Changing Operating Conditions(1)(1).docx"
     results = ROOT / "results" / "aligned_mpc"
     protocol = json.loads((results / "protocol.json").read_text())
@@ -30,6 +30,11 @@ def main():
         rows = list(csv.DictReader(handle))
     with (ROOT / "results/colab_reproduction/forecast_metrics.csv").open() as handle:
         forecasts = list(csv.DictReader(handle))
+    statistical_path = ROOT / "results" / "statistical_evidence_grid_energy.csv"
+    statistical = []
+    if statistical_path.exists():
+        with statistical_path.open() as handle:
+            statistical = list(csv.DictReader(handle))
     if len(rows) != 12 or {r["scenario"] for r in rows} != {"baseline", "pv_shift", "ev_shift", "combined_shift"}:
         raise ValueError("All four scenarios and three strategies must finish before manuscript generation")
     # Independently verify the saved realized trajectories, not just summaries.
@@ -84,11 +89,11 @@ def main():
             "Implementation-aligned experimental methods and results",
             "The following sections specify the executable experiment and supersede any conflicting preliminary descriptions or table values in the draft. These are simulation results, not field validation or a claim of adaptive superiority.",
             "3.6 Separate uncertainty calibration and causal scheduling",
-            f"The test forecast block spans {protocol['start']} through {protocol['end']}. Its first 288 observations are calibration only, leaving {protocol['input_rows'] - 288} operational intervals. At each time t, separate absolute PV and EV residual buffers contain only outcomes observed before t. The adaptive margin is the ceil((n+1)×0.90)-th sorted residual, capped at rank n, from at most 288 preceding observations. The fixed margin uses the same statistic from the disjoint initial calibration block and remains frozen. Bounds are prediction ± margin with nonnegative clipping. The target is 90% marginal coverage per source, not guaranteed joint coverage or a guarantee under arbitrary shift. This is rolling residual calibration, not an implementation of an adaptive-alpha algorithm.",
+            f"The test forecast block spans {protocol['start']} through {protocol['end']}. Its first 288 observations are calibration only, leaving {protocol['input_rows'] - 288} operational intervals. Fixed uncertainty uses the ceil((n+1)×0.90)-th absolute-residual quantile from the disjoint initial calibration block. Adaptive uncertainty initializes the same separate PV and EV radii, then applies an online adaptive-conformal update after each observed interval: a miss increases the next radius and a covered observation decreases it. Bounds are prediction ± radius with nonnegative clipping. The target is 90% marginal coverage per source, not guaranteed joint coverage or a guarantee under arbitrary shift. Coverage and interval width are empirical diagnostics.",
             "3.7 Energy-management model and execution",
             "A 12-step (one-hour) linear MPC runs every five minutes. The current point forecast and currently available margins are held constant across its horizon; future rows' updated forecasts or residuals are not accessible. Deterministic control uses point forecasts, fixed control uses fixed PV lower/EV upper bounds, and adaptive control uses rolling PV lower/EV upper bounds. This is conservative-bound planning, not a proof of multistage robust optimality.",
             "Power equalities are PV_to_EV + charge + curtailment = forecast_PV and PV_to_EV + discharge + grid + unmet = forecast_EV. Battery energy evolves as E_next = E + 0.95×charge×Δt − discharge×Δt/0.95, with Δt=1/12 h. Battery capacity is 100 kWh, limits 10–90 kWh, initial energy 50 kWh, charge/discharge limits 30 kW and grid limit 100 kW. The objective weights grid energy at 0.15 per kWh, unmet energy at 100, curtailment at 0.01, throughput at 0.001 and terminal deviation from 50 kWh at 10 per kWh. These are study assumptions, not measured tariffs or fitted physical parameters.",
-            "Only the first action is executed. Actual PV serves actual EV demand first; the scheduled net battery action is limited by actual surplus/load and physical energy headroom. Grid recourse covers residual demand up to 100 kW. Actual battery energy is updated without state clipping. The LP does not impose binary charge/discharge exclusivity; execution uses the feasible net action, and reported flows are realized flows. The terminal target is soft, not an exact realized equality. Reported equivalent grid-energy accounting is raw grid energy + (initial battery energy − final battery energy)/0.95. This signed bookkeeping adjustment is not an additional physical dispatch. Actual final SoC is reported separately.",
+            "Only the first mixed-integer optimization action is executed. The first horizon interval uses the measured current PV and EV values; later intervals use the current point forecast and uncertainty margins held persistently. A binary battery-mode variable prevents simultaneous charging and discharging. Grid recourse covers residual demand up to 100 kW, and the realized battery state is updated from the executed action. The terminal target is soft, not an exact realized equality. Reported equivalent grid-energy accounting is raw grid energy + (initial battery energy − final battery energy)/0.95. This signed bookkeeping adjustment is not an additional physical dispatch. Actual final SoC is reported separately.",
             "3.8 Controlled changing-condition scenarios",
             "Four scenarios share forecasts, calibration, initial battery energy and constraints. The baseline has unchanged observations. Halfway through the operational block, PV actuals are multiplied by 0.60, EV actuals by 1.50, or both. These are explicitly synthetic shifts imposed on historical PV and simulated demand, not observed weather or fleet events. Forecasts remain unchanged to expose residual-distribution changes. Rolling intervals respond only after shifted outcomes have been observed. Before/after summaries report coverage, interval width and realized operations; whole-run terminal accounting is used for cross-strategy energy comparisons.",
             "4. Preliminary aligned results",
@@ -100,16 +105,21 @@ def main():
             if row["strategy"] != "Deterministic":
                 additions.append(f"Interval diagnostics: PV coverage {100 * float(row['pv_interval_coverage']):.2f}%, mean width {float(row['mean_pv_interval_width_kw']):.3f} kW; EV coverage {100 * float(row['ev_interval_coverage']):.2f}%, mean width {float(row['mean_ev_interval_width_kw']):.3f} kW. These diagnostics describe this strategy's own bounds.")
         additions += [
-            "4.1 Interpretation and limitations",
+            "4.1 Repeated-seed statistical evidence",
+        ]
+        for row in statistical:
+            additions.append(f"{row['scope']} — adaptive minus {row['control']} grid energy: mean {float(row['mean']):.3f} kWh; 95% bootstrap interval [{float(row['ci_low']):.3f}, {float(row['ci_high']):.3f}] across {int(row['clusters'])} seed clusters.")
+        additions += [
+            "4.2 Interpretation and limitations",
             "Under the present parameterization, the combination of a strong terminal-energy penalty and constant forecast values across the short horizon can suppress battery cycling. If operations are numerically indistinguishable across uncertainty strategies, this is a limitation of the experiment's ability to distinguish controllers, not evidence that uncertainty is operationally irrelevant in general. No parameters were tuned to force adaptive control to win.",
-            "The calendar-only PV model has weak held-out performance on this selected short block. Results do not establish that adaptive uncertainty universally reduces cost or improves renewable utilization. With a 100 kW grid connection, reliability differences may be absent because grid recourse can cover demand. The short continuous block, simulated EV demand, single simulation seed, unverified legacy PV-channel units, persistence horizon assumption and synthetic shifts limit generalization. There is no statistical significance claim, measured-EV validation, or verified deployment result. Further data validation and longer multi-period evaluation are required before publication-level effectiveness claims.",
+            "The calendar-only PV model has weak held-out performance on this selected short block. The repeated-seed analysis provides limited pilot-level uncertainty estimates, but five seed clusters do not establish universal statistical significance. Results do not establish that adaptive uncertainty universally reduces cost or improves renewable utilization. With a 100 kW grid connection, reliability differences may be absent because grid recourse can cover demand. The short continuous block, simulated EV demand, unverified legacy PV-channel units, persistence horizon assumption and synthetic shifts limit generalization. There is no measured-EV validation or verified deployment result. Further data validation, longer multi-period evaluation and parameter sensitivity analysis are required before stronger effectiveness claims.",
         ]
         section = body.find(W + "sectPr")
         position = list(body).index(section) if section is not None else len(body)
         for text in additions:
             body.insert(position, paragraph(text))
             position += 1
-        output = ROOT / "paper_implementation_aligned.docx"
+        output = Path(output) if output else ROOT / "paper_implementation_aligned.docx"
         # Preserve unused namespace declarations referenced by Word's
         # compatibility attributes (e.g. mc:Ignorable="w14 w15").
         serialized = ET.tostring(document, encoding="unicode")
@@ -124,4 +134,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    main(output=args.output)

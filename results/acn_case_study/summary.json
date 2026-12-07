@@ -1,0 +1,17 @@
+{
+  "case": "separate ACN-Data measured-EV case study",
+  "site": "caltech",
+  "start": "2018-04-25 00:00:00",
+  "end": "2018-04-26 23:55:00",
+  "five_minute_rows": 576,
+  "raw_pv_rows_before_resampling": 576,
+  "missing_pv_bins_dropped": 0,
+  "pv_cleaning": "sort, aggregate into five-minute means, drop empty bins",
+  "nonzero_ev_intervals": 28,
+  "total_ev_energy_kwh": 8.075295690403124,
+  "peak_ev_kw": 3.6340909090908498,
+  "mean_ev_kw": 0.1682353268833984,
+  "ev_source": "dataset/raw/acn_data/caltech_single_session_2018-04-25.json",
+  "ev_power_conversion": "chargingCurrent_A * 208 V / 1000",
+  "main_synthetic_experiment_unchanged": true
+}

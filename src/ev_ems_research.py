@@ -158,6 +158,90 @@ def add_leakage_safe_intervals(
     return result
 
 
+def adaptive_conformal_bounds(
+    actual: Iterable[float],
+    predicted: Iterable[float],
+    *,
+    alpha: float = 0.10,
+    calibration_window: int = 288,
+    step_size: float = 0.25,
+    nonnegative: bool = True,
+) -> pd.DataFrame:
+    """Construct online ACI-style intervals using past miss feedback only.
+
+    The initial radius is calibrated from a disjoint history block.  After an
+    interval is scored, its miss indicator updates the radius for the next
+    observation.  A miss increases the radius and a covered observation
+    decreases it.  This is the adaptive conformal update used for the EMS
+    experiment; it is deliberately separate from the rolling empirical
+    quantile baseline.
+    """
+
+    y = np.asarray(list(actual), dtype=float)
+    pred = np.asarray(list(predicted), dtype=float)
+    if y.shape != pred.shape:
+        raise ValueError("actual and predicted must have equal length")
+    if not 0 < alpha < 1:
+        raise ValueError("alpha must be between 0 and 1")
+    if calibration_window < 1 or len(y) <= calibration_window:
+        raise ValueError("a calibration block and an evaluation block are required")
+    if step_size <= 0:
+        raise ValueError("step_size must be positive")
+    errors = np.abs(y - pred)
+    finite_calibration = errors[:calibration_window][np.isfinite(errors[:calibration_window])]
+    if not len(finite_calibration):
+        raise ValueError("calibration block contains no finite residuals")
+    rank = min(len(finite_calibration), int(np.ceil((len(finite_calibration) + 1) * (1 - alpha))))
+    radius = float(np.sort(finite_calibration)[rank - 1])
+    lower = np.full(len(y), np.nan)
+    upper = np.full(len(y), np.nan)
+    radii = np.full(len(y), np.nan)
+    covered = np.full(len(y), np.nan)
+    for t in range(calibration_window, len(y)):
+        radii[t] = radius
+        lower[t] = pred[t] - radius
+        upper[t] = pred[t] + radius
+        if nonnegative:
+            lower[t] = max(0.0, lower[t])
+            upper[t] = max(0.0, upper[t])
+        if np.isfinite(y[t]):
+            covered[t] = float(lower[t] <= y[t] <= upper[t])
+            miss = 1.0 - covered[t]
+            radius = max(0.0, radius + step_size * (miss - alpha))
+    return pd.DataFrame({
+        "lower": lower,
+        "upper": upper,
+        "width": upper - lower,
+        "radius": radii,
+        "covered": covered,
+    })
+
+
+def add_adaptive_conformal_intervals(
+    frame: pd.DataFrame,
+    *,
+    actual_col: str,
+    prediction_col: str,
+    prefix: str,
+    alpha: float = 0.10,
+    calibration_window: int = 288,
+    step_size: float = 0.25,
+) -> pd.DataFrame:
+    """Add online adaptive-conformal bounds without reordering observations."""
+
+    intervals = adaptive_conformal_bounds(
+        frame[actual_col], frame[prediction_col], alpha=alpha,
+        calibration_window=calibration_window, step_size=step_size,
+    )
+    result = frame.reset_index(drop=True).copy()
+    result[f"lower_bound_{prefix}"] = intervals["lower"]
+    result[f"upper_bound_{prefix}"] = intervals["upper"]
+    result[f"uncertainty_width_{prefix}"] = intervals["width"]
+    result[f"interval_available_{prefix}"] = intervals["width"].notna()
+    result[f"conformal_radius_{prefix}"] = intervals["radius"]
+    return result
+
+
 class _DispatchTemplate:
     """Reusable CVXPY model for one horizon length and terminal mode."""
 
@@ -170,12 +254,15 @@ class _DispatchTemplate:
         pv_to_ev = cp.Variable(n, nonneg=True)
         charge = cp.Variable(n, nonneg=True)
         discharge = cp.Variable(n, nonneg=True)
+        battery_charging = cp.Variable(n, boolean=True)
         grid = cp.Variable(n, nonneg=True)
         unmet = cp.Variable(n, nonneg=True)
         curtailed = cp.Variable(n, nonneg=True)
         constraints = [self.energy[0] == self.initial_energy]
         constraints += [self.energy >= config.min_energy_kwh, self.energy <= config.max_energy_kwh]
         constraints += [charge <= config.max_charge_kw, discharge <= config.max_discharge_kw]
+        constraints += [charge <= config.max_charge_kw * battery_charging]
+        constraints += [discharge <= config.max_discharge_kw * (1 - battery_charging)]
         constraints += [grid <= config.grid_limit_kw]
         constraints += [pv_to_ev + charge + curtailed == self.pv_forecast]
         constraints += [pv_to_ev + discharge + grid + unmet == self.ev_forecast]
@@ -198,9 +285,9 @@ class _DispatchTemplate:
         self.ev_forecast.value = np.maximum(ev_forecast, 0)
         self.initial_energy.value = initial_energy
         try:
-            self.problem.solve(solver="CLARABEL", warm_start=True)
+            self.problem.solve(solver="HIGHS", warm_start=True)
         except Exception:
-            self.problem.solve(warm_start=True)
+            self.problem.solve(solver="SCIPY", warm_start=True)
         if self.problem.status not in {cp.OPTIMAL, cp.OPTIMAL_INACCURATE}:
             raise RuntimeError(f"EMS optimization failed: {self.problem.status}")
         values = [max(0.0, float(variable.value[0])) for variable in self.actions]
@@ -261,8 +348,11 @@ def simulate_mpc(data: pd.DataFrame, strategy: str, config: EMSConfig = EMSConfi
     for t in range(config.fixed_calibration_window, len(frame)):
         row = frame.iloc[t]
         end = min(len(frame), t + config.horizon_steps)
-        # All horizon values are issued now: hold the current one-step forecast
-        # and current residual margin constant, never read future forecast rows.
+        # The current measurements are known and are therefore the first
+        # optimization interval. Future values use the information available
+        # at issue time; this makes the first action feasible by construction.
+        actual_pv = max(0.0, float(row["actual_pv_kw"]))
+        actual_ev = max(0.0, float(row["actual_ev_kw"]))
         pv = max(0.0, float(row["predicted_pv_kw"]))
         ev = max(0.0, float(row["predicted_ev_kw"]))
         pv_margin = ev_margin = 0.0
@@ -273,22 +363,22 @@ def simulate_mpc(data: pd.DataFrame, strategy: str, config: EMSConfig = EMSConfi
             pv_margin = float(row["upper_bound_pv"] - row["predicted_pv_kw"])
             ev_margin = float(row["upper_bound_ev"] - row["predicted_ev_kw"])
             pv, ev = float(row["lower_bound_pv"]), float(row["upper_bound_ev"])
+        horizon_pv = np.full(end - t, pv)
+        horizon_ev = np.full(end - t, ev)
+        horizon_pv[0] = actual_pv
+        horizon_ev[0] = actual_ev
         action = _solve_dispatch(
-            np.full(end - t, pv), np.full(end - t, ev), energy, config,
+            horizon_pv, horizon_ev, energy, config,
             terminal_constraint=False,
         )
-        actual_pv = max(0.0, float(row["actual_pv_kw"]))
-        actual_ev = max(0.0, float(row["actual_ev_kw"]))
-        # PV serves actual load first. Battery follows its feasible planned
-        # net action; grid recourse covers residual demand up to its limit.
-        pv_to_ev = min(actual_pv, actual_ev)
-        remaining_ev = actual_ev - pv_to_ev
-        net = action["battery_to_ev_kw"] - action["battery_charge_kw"]
-        discharge = min(max(net, 0), remaining_ev, (energy - config.min_energy_kwh) * config.discharge_efficiency / config.timestep_hours)
-        charge = min(max(-net, 0), max(0.0, actual_pv - pv_to_ev), (config.max_energy_kwh - energy) / (config.charge_efficiency * config.timestep_hours))
-        grid = min(max(0.0, remaining_ev - discharge), config.grid_limit_kw)
-        unmet = max(0.0, remaining_ev - discharge - grid)
-        curtailed = max(0.0, actual_pv - pv_to_ev - charge)
+        # The first optimization action is already feasible for the measured
+        # current interval; execute it directly without manual clipping.
+        pv_to_ev = action["pv_to_ev_kw"]
+        charge = action["battery_charge_kw"]
+        discharge = action["battery_to_ev_kw"]
+        grid = action["grid_to_ev_kw"]
+        unmet = action["unmet_ev_demand_kw"]
+        curtailed = action["curtailed_pv_kw"]
         energy = energy + config.charge_efficiency * charge * config.timestep_hours - discharge * config.timestep_hours / config.discharge_efficiency
         if not config.min_energy_kwh - 1e-7 <= energy <= config.max_energy_kwh + 1e-7:
             raise RuntimeError("Realized battery energy violates physical bounds")

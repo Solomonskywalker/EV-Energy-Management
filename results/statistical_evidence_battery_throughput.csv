@@ -1,0 +1,11 @@
+n,mean,median,ci_low,ci_high,clusters,scope,treatment,control,metric
+5,11.46930631234423,11.51745944495076,10.895669725333823,12.08234479662184,5,overall,Adaptive Uncertainty,Deterministic,battery_throughput_kwh
+5,0.1400792962043976,0.015557663431452262,-0.2763236520487693,0.7078040135209301,5,overall,Adaptive Uncertainty,Fixed Uncertainty,battery_throughput_kwh
+5,11.259705380691903,11.267095190881324,10.441151132382466,12.089017441270826,5,baseline,Adaptive Uncertainty,Deterministic,battery_throughput_kwh
+5,-0.002326654694250152,-0.20403176198905726,-0.44623687970304504,0.6102882647334787,5,baseline,Adaptive Uncertainty,Fixed Uncertainty,battery_throughput_kwh
+5,11.423702729112039,11.259349122569127,10.890158721820994,12.038302650989584,5,combined_shift,Adaptive Uncertainty,Deterministic,battery_throughput_kwh
+5,0.054736061203014684,-0.23629448957821708,-0.40365448291014516,0.626370922389642,5,combined_shift,Adaptive Uncertainty,Fixed Uncertainty,battery_throughput_kwh
+5,11.891295895870979,11.671475591265665,11.396693016929413,12.385898774812548,5,ev_shift,Adaptive Uncertainty,Deterministic,battery_throughput_kwh
+5,0.4133609831064241,0.10908321743865201,-0.00039634708874842773,0.9309070159624646,5,ev_shift,Adaptive Uncertainty,Fixed Uncertainty,battery_throughput_kwh
+5,11.302521243702,11.221164069241519,10.731092714726156,11.948885691497553,5,pv_shift,Adaptive Uncertainty,Deterministic,battery_throughput_kwh
+5,0.09454679520240176,-0.037495805000361315,-0.3536636821572145,0.6777262601468728,5,pv_shift,Adaptive Uncertainty,Fixed Uncertainty,battery_throughput_kwh

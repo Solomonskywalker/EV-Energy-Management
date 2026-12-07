@@ -21,6 +21,10 @@ Thumbs.db
 *.log
 *.bak
 
+# Local ACN-Data credentials
+acn_credentials.env
+
+
 # Model training temporary files
 *.joblib.tmp
 .venv/

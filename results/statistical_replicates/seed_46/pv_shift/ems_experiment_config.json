@@ -1,0 +1,20 @@
+{
+  "timestep_hours":0.0833333333,
+  "horizon_steps":12.0,
+  "battery_capacity_kwh":100.0,
+  "battery_min_soc":0.1,
+  "battery_max_soc":0.9,
+  "initial_soc":0.5,
+  "terminal_soc":0.5,
+  "max_charge_kw":30.0,
+  "max_discharge_kw":30.0,
+  "charge_efficiency":0.95,
+  "discharge_efficiency":0.95,
+  "grid_limit_kw":100.0,
+  "grid_cost_per_kwh":0.15,
+  "unmet_penalty_per_kwh":100.0,
+  "curtailment_penalty_per_kwh":0.01,
+  "throughput_penalty_per_kwh":0.001,
+  "terminal_penalty_per_kwh":10.0,
+  "fixed_calibration_window":288.0
+}
