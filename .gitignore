@@ -30,3 +30,7 @@ acn_credentials.env
 .venv/
 __pycache__/
 .pytest_cache/
+
+# Local statistical smoke-test outputs
+results/statistical_smoke/
+results/statistical_smoke2/
