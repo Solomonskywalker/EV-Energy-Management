@@ -17,6 +17,11 @@ recorded under `colab_reproduction/`.
 The complete reproduction procedure, including the five-seed statistical run,
 is documented in `../REPRODUCIBILITY.md`.
 
+The checked manuscript-facing summary is `paper_ready_results.md`. The
+scenario comparison figure is available as both `figure_5_ems_scenario_comparison.png`
+and `figure_5_ems_scenario_comparison.pdf`; both are generated from the saved
+summary CSV by `../scripts/plot_ems_scenario_comparison.py`.
+
 ## Separate measured-EV case study
 
 The main synthetic-EV experiment is unchanged. A small, separate ACN-Data
