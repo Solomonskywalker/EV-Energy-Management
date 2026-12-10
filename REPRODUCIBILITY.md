@@ -22,7 +22,6 @@ Before running the commands below, create the environment with
 
 ```bash
 .venv/bin/python scripts/run_aligned_experiment.py --rebuild --seed 42
-.venv/bin/python scripts/align_paper.py
 ```
 
 Primary outputs are written to `results/aligned_mpc/` and forecast provenance
@@ -74,12 +73,11 @@ The evaluator refuses short smoke outputs unless `--allow-smoke` is supplied.
 
 ```bash
 .venv/bin/python -m pytest -q
-.venv/bin/python scripts/align_paper.py
 git diff --check
 ```
 
-The manuscript builder validates all 12 saved trajectories for power balance,
-battery conservation, and operational limits.
+The saved trajectories and automated tests cover power balance, battery
+conservation, leakage boundaries, and operational limits.
 
 ## Interpretation safeguards
 
